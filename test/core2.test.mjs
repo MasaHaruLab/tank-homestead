@@ -45,6 +45,7 @@ function freshDay(seed = 7) { const s = makeState2({ seed }); step2(s, [{ start:
 // night: enemies spawn up to cap; timeout retreats and returns to day
 {
   const s = freshDay(3);
+  s.coreHp = 9999; // idle player: keep the house alive to exercise the timeout path
   run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
   eq(s.phase, 'night', 'in night');
   run(s, SPEC2.SPAWN_INT * 4);
@@ -88,6 +89,151 @@ function freshDay(seed = 7) { const s = makeState2({ seed }); step2(s, [{ start:
   run(s2, SPEC2.DAY_T + SPEC2.DUSK_T);
   ok(!s2.spawnQueue.includes(1), 'wave 1 queue all basic');
 }
+// ---- H1: movement ----
+{
+  const s = freshDay(10);
+  const p = playerTank2(s); p.shieldT = 0;
+  const z0 = p.z;
+  run(s, 10, [{ d: 2 }]); // south down the path
+  ok(Math.abs(p.z - (z0 + 10 * SPEC2.PLAYER_SPEED)) < 1e-9, 'moves south at spec speed');
+  run(s, 10, [{ d: 1 }]);
+  ok(p.x > 11.5, 'moves east');
+}
+{ // blocked by house wall going north into the door frame side
+  const s = freshDay(11);
+  const p = playerTank2(s);
+  p.x = 10.5; p.z = 9.5; p.dir = 0;
+  run(s, 200, [{ d: 0 }]);
+  ok(p.z - 0.4 > 7.99, `house wall blocks (edge ${p.z - 0.4})`);
+}
+{ // world edge clamps; water blocks
+  const s = freshDay(12);
+  const p = playerTank2(s);
+  run(s, 400, [{ d: 3 }]);
+  ok(p.x - 0.4 >= -0.01, 'west edge blocks');
+  p.x = 18.5; p.z = 7.5; // south of pond
+  run(s, 60, [{ d: 0 }]);
+  ok(p.z - 0.4 > 5.99, 'water blocks tank');
+}
+{ // turn snaps perpendicular axis to tile center
+  const s = freshDay(13);
+  const p = playerTank2(s);
+  p.x = 11.5; p.z = 15.5;
+  run(s, 5, [{ d: 1 }]);        // drift east off-center
+  run(s, 1, [{ d: 2 }]);        // turn south -> x snaps
+  eq(p.x, Math.floor(p.x) + 0.5, 'turn snaps x to tile center');
+}
+// ---- H1: firing & bullets ----
+{
+  const s = freshDay(14);
+  const p = playerTank2(s);
+  p.x = 2.5; p.z = 22.5; p.dir = 0; // long open corridor north
+  run(s, 1, [{ f: true }]);
+  eq(s.bullets.length, 1, 'fire spawns bullet');
+  run(s, 1, [{ f: true }]);
+  eq(s.bullets.length, 1, 'fire cooldown enforced');
+  run(s, SPEC2.FIRE_CD, [{ f: true }]);
+  eq(s.bullets.length, 2, 'second bullet after cd');
+  run(s, SPEC2.FIRE_CD, [{ f: true }]);
+  ok(s.bullets.length <= SPEC2.PLAYER_MAX_BULLETS, 'player bullet cap');
+}
+{ // wood dies in WOOD_HP hits, brick in BRICK_HP
+  const s = freshDay(15);
+  const p = playerTank2(s);
+  const wi = idx2(11, 12);
+  s.objects[wi] = O2.WOOD; s.objHp[wi] = SPEC2.WOOD_HP;
+  p.x = 11.5; p.z = 15.5; p.dir = 0;
+  for (let hit = 0; hit < SPEC2.WOOD_HP; hit++) { run(s, 1, [{ f: true }]); run(s, 40); }
+  eq(s.objects[wi], O2.NONE, 'wood destroyed after WOOD_HP hits');
+  s.objects[wi] = O2.BRICK; s.objHp[wi] = SPEC2.BRICK_HP;
+  for (let hit = 0; hit < SPEC2.BRICK_HP - 1; hit++) { run(s, 1, [{ f: true }]); run(s, 40); }
+  eq(s.objects[wi], O2.BRICK, 'brick survives BRICK_HP-1 hits');
+  run(s, 1, [{ f: true }]); run(s, 40);
+  eq(s.objects[wi], O2.NONE, 'brick destroyed after BRICK_HP hits');
+}
+{ // tree absorbs; player bullet cannot hurt the core
+  const s = freshDay(16);
+  const p = playerTank2(s);
+  p.x = 15.5; p.z = 17.5; p.dir = 2; // tree at (15,15)? shoot north toward it
+  p.dir = 0;
+  const ev = [];
+  run(s, 1, [{ f: true }]);
+  let evs = run(s, 30);
+  ok(s.objects[idx2(15, 15)] === O2.TREE, 'tree survives bullet');
+  p.x = 11.5; p.z = 9.5; p.dir = 0;   // shoot through the door at own core
+  run(s, 1, [{ f: true }]);
+  run(s, 40);
+  eq(s.coreHp, SPEC2.CORE_HP, 'player bullet cannot hurt own core');
+}
+{ // enemy bullet damages core; core death -> over
+  const s = freshDay(17);
+  playerTank2(s).x = 2.5; playerTank2(s).z = 20.5;
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T); // into night
+  const e = { player: -1, x: 11.5, z: 9.5, dir: 0, type: 0, hp: 1, speed: 0, fireCd: 0, shieldT: 0, respawnT: 0, moving: true };
+  s.tanks.push(e);
+  for (let i = 0; i < 3; i++) {
+    s.bullets.push({ x: 11.5, z: 8.5, dir: 0, owner: e, p: false });
+    run(s, 20);
+  }
+  eq(s.coreHp, 0, 'three enemy hits kill core');
+  eq(s.phase, 'over', 'core death -> over');
+}
+{ // kill rewards scrap; player death respawns with shield
+  const s = freshDay(18);
+  const p = playerTank2(s); p.shieldT = 0;
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  s.tanks = s.tanks.filter(t => t.player >= 0); s.spawnQueue = [0]; s.spawnT = 1e9; // freeze spawns
+  const e = { player: -1, x: 11.5, z: 13.5, dir: 0, type: 0, hp: 1, speed: 0, fireCd: 1e9, shieldT: 0, respawnT: 0, moving: true };
+  s.tanks.push(e);
+  p.x = 11.5; p.z = 16.5; p.dir = 0;
+  const scrap0 = s.scrap;
+  run(s, 1, [{ f: true }]); run(s, 20);
+  eq(s.tanks.filter(t => t.player < 0).length, 0, 'enemy killed');
+  eq(s.scrap, scrap0 + SPEC2.SCRAP_KILL, 'kill pays scrap');
+  // now an enemy bullet kills the player
+  const e2 = { player: -1, x: 11.5, z: 13.5, dir: 0, type: 0, hp: 1, speed: 0, fireCd: 1e9, shieldT: 0, respawnT: 0, moving: true };
+  s.tanks.push(e2);
+  s.bullets.push({ x: 11.5, z: 15.0, dir: 2, owner: e2, p: false });
+  run(s, 10);
+  ok(p.respawnT > 0, 'player dies, respawn timer set');
+  run(s, SPEC2.RESPAWN_T + 1);
+  ok(p.respawnT === 0 && p.shieldT > 0 && p.x === 11.5 && p.z === 9.5, 'respawns at house with shield');
+}
+{ // shield blocks enemy bullets
+  const s = freshDay(19);
+  const p = playerTank2(s);
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  p.shieldT = 500;
+  const e = { player: -1, x: p.x, z: p.z + 4, dir: 0, type: 0, hp: 1, speed: 0, fireCd: 1e9, shieldT: 0, respawnT: 0, moving: true };
+  s.tanks.push(e);
+  s.bullets.push({ x: p.x, z: p.z + 1, dir: 0, owner: e, p: false });
+  run(s, 10);
+  eq(p.respawnT, 0, 'shield blocks enemy bullet');
+}
+{ // bullet-vs-bullet cancel
+  const s = freshDay(20);
+  const p = playerTank2(s);
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  const e = { player: -1, x: 11.5, z: 20.5, dir: 0, type: 0, hp: 1, speed: 0, fireCd: 1e9, shieldT: 0, respawnT: 0, moving: true };
+  s.tanks.push(e);
+  s.bullets.push({ x: 11.5, z: 14.0, dir: 2, owner: p, p: true });
+  s.bullets.push({ x: 11.5, z: 16.0, dir: 0, owner: e, p: false });
+  const evs = run(s, 12);
+  ok(evs.some(e2 => e2.t === 'cancel'), 'opposing bullets cancel');
+}
+{ // enemies advance toward the core at night
+  const s = freshDay(21);
+  playerTank2(s).x = 2.5; playerTank2(s).z = 22.5;
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  run(s, SPEC2.SPAWN_INT * 2);
+  const distOf = (t) => Math.abs(t.x - 11.5) + Math.abs(t.z - 5.5);
+  const d0 = s.tanks.filter(t => t.player < 0).map(distOf);
+  run(s, 1200);
+  const alive = s.tanks.filter(t => t.player < 0);
+  ok(alive.length > 0, 'enemies alive mid-night');
+  const d1 = alive.map(distOf);
+  ok(Math.min(...d1) < Math.min(...d0), `enemies approach core (${Math.min(...d0).toFixed(1)} -> ${Math.min(...d1).toFixed(1)})`);
+}
 // ---- determinism ----
 {
   const a = makeState2({ seed: 42 }), b = makeState2({ seed: 42 });
@@ -97,6 +243,15 @@ function freshDay(seed = 7) { const s = makeState2({ seed }); step2(s, [{ start:
   const c = makeState2({ seed: 43 });
   for (let f = 1; f <= 6000; f++) step2(c, script(f));
   ok(hashState2(a) !== hashState2(c), 'different seed diverges');
+}
+
+// ---- golden replay (regenerate deliberately when behavior legitimately changes) ----
+{
+  const GOLDEN = '337df867';
+  const s = makeState2({ seed: 42 });
+  const script = (f) => [{ start: f === 1 || f === 2, d: f % 5 === 0 ? ((f >> 4) % 4) : -1, f: f % 13 === 0 }];
+  for (let f = 1; f <= 8000; f++) step2(s, script(f));
+  eq(hashState2(s), GOLDEN, 'golden replay @8000f (day+dusk+night combat)');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

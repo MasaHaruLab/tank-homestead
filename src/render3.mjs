@@ -131,6 +131,20 @@ function syncTanks(view, s) {
   for (const [key, m] of view.tankMeshes) if (!seen.has(key)) { view.scene.remove(m); view.tankMeshes.delete(key); }
 }
 
+function syncBullets(view, s) {
+  if (!view.bulletPool) { view.bulletPool = []; }
+  while (view.bulletPool.length < s.bullets.length) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), lambert(0x2b2b22));
+    m.castShadow = true;
+    view.scene.add(m); view.bulletPool.push(m);
+  }
+  view.bulletPool.forEach((m, i) => {
+    const b = s.bullets[i];
+    m.visible = !!b;
+    if (b) m.position.set(b.x, 0.45, b.z);
+  });
+}
+
 function syncCat(view, s) {
   if (!s.cat) { if (view.catMesh) view.catMesh.visible = false; return; }
   if (!view.catMesh) {
@@ -163,6 +177,7 @@ export function render3(state, view) {
   if (!view.built) { buildGround(view, state); view.built = true; }
   syncObjects(view, state);
   syncTanks(view, state);
+  syncBullets(view, state);
   syncCat(view, state);
   phaseSky(view, state);
   // camera: orbit around a target that eases toward the player

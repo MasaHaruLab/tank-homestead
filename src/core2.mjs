@@ -145,7 +145,155 @@ function trySpawnEnemy(s, ev) {
   ev.push({ t: 'espawn', x: pt[0], z: pt[1] });
 }
 
-// H0 skeleton: phase machine + spawn plumbing. Movement/combat land in H1.
+// ---- movement (tank footprint 0.8, tile-center corridors) ----
+const HALF = SPEC2.TANK / 2;
+
+function tankBlockedAt(s, self, x, z) { // center candidate; true if colliding
+  const e = HALF - 0.01;
+  for (const [ox, oz] of [[-e, -e], [e, -e], [-e, e], [e, e]]) {
+    if (solidForTank2(s, Math.floor(x + ox), Math.floor(z + oz))) return true;
+  }
+  for (const o of s.tanks) {
+    if (o === self || o.respawnT > 0) continue;
+    if (Math.abs(o.x - x) < SPEC2.TANK - 0.01 && Math.abs(o.z - z) < SPEC2.TANK - 0.01) return true;
+  }
+  return false;
+}
+
+function moveTank(s, t, dir) {
+  if (dir !== t.dir && (dir & 1) !== (t.dir & 1)) { // axis change: snap perp to tile center
+    if (dir & 1) { const sz = Math.floor(t.z) + 0.5; if (!tankBlockedAt(s, t, t.x, sz)) t.z = sz; }
+    else { const sx = Math.floor(t.x) + 0.5; if (!tankBlockedAt(s, t, sx, t.z)) t.x = sx; }
+  }
+  t.dir = dir;
+  const [dx, dz] = DIRS2[dir];
+  let nx = t.x + dx * t.speed, nz = t.z + dz * t.speed;
+  if (tankBlockedAt(s, t, nx, nz)) {
+    // slide up to the boundary
+    if (dx) nx = dx > 0 ? Math.ceil(t.x + HALF) - HALF - 0.001 : Math.floor(t.x - HALF) + HALF + 0.001;
+    if (dz) nz = dz > 0 ? Math.ceil(t.z + HALF) - HALF - 0.001 : Math.floor(t.z - HALF) + HALF + 0.001;
+    if (tankBlockedAt(s, t, nx, nz)) { t.moving = false; return false; }
+  }
+  t.x = nx; t.z = nz; t.moving = true;
+  return true;
+}
+
+function fireTank(s, t, ev) {
+  if (t.fireCd > 0) return;
+  const mine = s.bullets.filter(b => b.owner === t).length;
+  if (t.player >= 0 && mine >= SPEC2.PLAYER_MAX_BULLETS) return;
+  if (t.player < 0 && mine >= 1) return;
+  const [dx, dz] = DIRS2[t.dir];
+  s.bullets.push({ x: t.x + dx * 0.5, z: t.z + dz * 0.5, dir: t.dir, owner: t, p: t.player >= 0 });
+  t.fireCd = SPEC2.FIRE_CD;
+  ev.push({ t: 'fire', p: t.player >= 0 });
+}
+
+function respawnPlayer(s, t) {
+  t.x = 11.5; t.z = 9.5; t.dir = 0;
+  t.respawnT = 0; t.shieldT = SPEC2.SHIELD_T;
+}
+
+function simPlayer(s, inp, ev) {
+  const p = playerTank2(s);
+  if (!p) return;
+  if (p.respawnT > 0) { if (--p.respawnT === 0) respawnPlayer(s, p); return; }
+  if (p.fireCd > 0) p.fireCd--;
+  if (p.shieldT > 0) p.shieldT--;
+  p.moving = false;
+  if (inp.d >= 0) moveTank(s, p, inp.d);
+  if (inp.f) fireTank(s, p, ev);
+}
+
+// enemy decides at tile centers: 70% toward core, 20% toward player, 10% random
+function enemyDir(s, t) {
+  const r = rand2(s);
+  let tx, tz;
+  const p = playerTank2(s);
+  if (r < 0.7 || !p) { [tx, tz] = s.coreTile; tx += 0.5; tz += 0.5; }
+  else if (r < 0.9) { tx = p.x; tz = p.z; }
+  else return Math.floor(rand2(s) * 4);
+  const dx = tx - t.x, dz = tz - t.z;
+  if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? 1 : 3;
+  return dz > 0 ? 2 : 0;
+}
+
+function simEnemies(s, ev) {
+  for (const t of s.tanks) {
+    if (t.player >= 0) continue;
+    if (t.fireCd > 0) t.fireCd--;
+    if (t.shieldT > 0) t.shieldT--;
+    const alignedX = Math.abs(t.x - (Math.floor(t.x) + 0.5)) < SPEC2.ALIGN_EPS;
+    const alignedZ = Math.abs(t.z - (Math.floor(t.z) + 0.5)) < SPEC2.ALIGN_EPS;
+    if ((alignedX && alignedZ) || !t.moving) {
+      let d = enemyDir(s, t);
+      if (!moveTank(s, t, d)) {
+        for (const alt of [(d + 1) & 3, (d + 3) & 3, (d + 2) & 3]) {
+          if (moveTank(s, t, alt)) break;
+        }
+      }
+    } else {
+      moveTank(s, t, t.dir);
+    }
+    // crush flowers under the treads
+    const ti = idx2(Math.floor(t.x), Math.floor(t.z));
+    const fi = s.flowers.findIndex(f => idx2(f.x, f.z) === ti);
+    if (fi >= 0) { const f = s.flowers[fi]; s.flowers.splice(fi, 1); ev.push({ t: 'crush', x: f.x, z: f.z }); }
+    if (t.fireCd <= 0 && rand2(s) < SPEC2.ENEMY_FIRE_P) fireTank(s, t, ev);
+  }
+}
+
+function hitObject(s, b, x, z, ev) { // returns true if the bullet stops here
+  if (x < 0 || x >= N || z < 0 || z >= N) return false;
+  const i = idx2(x, z);
+  const o = s.objects[i];
+  if (o === O2.NONE || o === O2.TUFT) return false;
+  if (o === O2.TREE) { ev.push({ t: 'thud', x, z }); return true; }
+  if (o === O2.CORE) {
+    if (b.p) { ev.push({ t: 'thud', x, z }); return true; } // player can't hurt own core
+    s.coreHp--; ev.push({ t: 'corehit', hp: s.coreHp });
+    return true;
+  }
+  s.objHp[i]--;
+  if (s.objHp[i] <= 0) { const type = o; s.objects[i] = O2.NONE; ev.push({ t: 'bdestroy', x, z, type }); }
+  else ev.push({ t: 'chip', x, z });
+  return true;
+}
+
+function simBullets(s, ev) {
+  const dead = new Set();
+  for (const b of s.bullets) {
+    const [dx, dz] = DIRS2[b.dir];
+    b.x += dx * SPEC2.BULLET_SPEED; b.z += dz * SPEC2.BULLET_SPEED;
+    if (b.x < -0.5 || b.x > N + 0.5 || b.z < -0.5 || b.z > N + 0.5) { dead.add(b); continue; }
+    if (hitObject(s, b, Math.floor(b.x), Math.floor(b.z), ev)) { dead.add(b); ev.push({ t: 'boomS', x: b.x, z: b.z, quiet: true }); continue; }
+    for (const t of s.tanks) {
+      if (t === b.owner || t.respawnT > 0) continue;
+      const friendly = (b.p && t.player >= 0) || (!b.p && t.player < 0);
+      if (friendly) continue;
+      if (Math.abs(t.x - b.x) < HALF + SPEC2.BULLET_R && Math.abs(t.z - b.z) < HALF + SPEC2.BULLET_R) {
+        dead.add(b);
+        if (t.shieldT > 0) { ev.push({ t: 'ding' }); break; }
+        if (t.player >= 0) {
+          t.respawnT = SPEC2.RESPAWN_T;
+          ev.push({ t: 'playerDie' }); ev.push({ t: 'boomB', x: t.x, z: t.z });
+        } else {
+          s.tanks.splice(s.tanks.indexOf(t), 1);
+          s.scrap += SPEC2.SCRAP_KILL; s.stats.kills++;
+          ev.push({ t: 'kill', x: t.x, z: t.z }); ev.push({ t: 'boomB', x: t.x, z: t.z });
+        }
+        break;
+      }
+    }
+  }
+  // bullet-vs-bullet cancel (player vs enemy)
+  for (const a of s.bullets) for (const b of s.bullets) {
+    if (a === b || dead.has(a) || dead.has(b) || a.p === b.p) continue;
+    if (Math.abs(a.x - b.x) < 0.25 && Math.abs(a.z - b.z) < 0.25) { dead.add(a); dead.add(b); ev.push({ t: 'cancel' }); }
+  }
+  if (dead.size) s.bullets = s.bullets.filter(b => !dead.has(b));
+}
+
 export function step2(s, inputs) {
   const ev = [];
   s.frame++;
@@ -154,6 +302,14 @@ export function step2(s, inputs) {
   const startEdge = inp.start && !prev.start;
   s.prevIn = [{ ...inp }];
   s.phaseT++;
+
+  const simming = s.phase === 'day' || s.phase === 'dusk' || s.phase === 'night';
+  if (simming) {
+    simPlayer(s, inp, ev);
+    if (s.phase === 'night') simEnemies(s, ev);
+    simBullets(s, ev);
+    if (s.coreHp <= 0 && s.phase !== 'over') { setPhase(s, 'over', ev); ev.push({ t: 'baseDie' }); return ev; }
+  }
 
   switch (s.phase) {
     case 'title':
@@ -177,9 +333,9 @@ export function step2(s, inputs) {
       }
       if (cleared || timedOut) {
         s.wave++; s.stats.waves = s.wave;
+        s.bullets = s.bullets.filter(b => b.p);
         setPhase(s, 'day', ev); ev.push({ t: 'daystart', wave: s.wave + 1 });
       }
-      if (s.coreHp <= 0) setPhase(s, 'over', ev);
       break;
     }
     case 'over':
