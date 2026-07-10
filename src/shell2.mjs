@@ -57,7 +57,7 @@ canvas.addEventListener('wheel', e => {
 
 function camNudge() {
   if (keys.q || keys.Q) view.cam.yaw += 0.03;
-  if (keys.e2) view.cam.yaw -= 0.03; // reserved; E is interact
+  if (keys.r || keys.R) view.cam.yaw -= 0.03;
 }
 
 // ---- HUD (DOM, Chinese-facing) ----
@@ -76,7 +76,7 @@ function drawHud() {
   if (p === 'over') center = `<div class="big">家没了…</div>`;
   if (p === 'tally') center = `<div class="big">第 ${state.stats.waves} 夜后陷落</div><div class="sub">开花 ${state.stats.blooms} 朵 · 撸猫 ${state.stats.pets} 次<br>Enter 再来一次</div>`;
   hud.innerHTML = `<div id="top">${top}</div><div id="center">${center}</div>` +
-    `<div id="hint">${state.buildMode ? '空格 放置 · 1 木 / 2 砖 · B 退出建造' : '方向键 开车 · 空格 开炮 · B 建造 · E 种花/撸猫 · 碾草丛=割草 · M 静音 · 拖拽/滚轮 镜头'}</div>`;
+    `<div id="hint">${state.buildMode ? '空格 放置 · 1 木 / 2 砖 · B 退出建造' : '方向键 开车 · 空格 开炮 · B 建造 · E 种花/撸猫 · 碾草丛=割草 · Q/R 转镜头 · M 静音 · 拖拽/滚轮 镜头'}</div>`;
 }
 
 // ---- resize ----

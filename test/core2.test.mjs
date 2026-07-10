@@ -333,9 +333,49 @@ function freshDay(seed = 7) { const s = makeState2({ seed }); step2(s, [{ start:
   ok(hashState2(a) !== hashState2(c), 'different seed diverges');
 }
 
+// ---- cold-review regressions (codex 2026-07-10, 5/5 adopted) ----
+{ // #1 enemy fire cooldown = ENEMY_FIRE_CD
+  const s = freshDay(50);
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  const e = { player: -1, x: 2.5, z: 20.5, dir: 2, type: 0, hp: 1, speed: 0, fireCd: 0, shieldT: 0, respawnT: 0, moving: true };
+  s.tanks.push(e);
+  // force a fire through the deterministic path: call via a frame where rand fires is unreliable -> set directly
+  e.fireCd = 0;
+  // drive the sim until this enemy fires once
+  let fired = false;
+  for (let i = 0; i < 600 && !fired; i++) { const evs = run(s, 1); fired = s.bullets.some(b => b.owner === e); }
+  ok(fired, 'enemy eventually fires');
+  ok(e.fireCd > SPEC2.FIRE_CD, `enemy cooldown uses ENEMY_FIRE_CD (${e.fireCd})`);
+}
+{ // #2 planting off the world edge is denied
+  const s = freshDay(51);
+  const p = playerTank2(s);
+  p.x = 11.5; p.z = 23.45; p.dir = 2; // facing off the south edge
+  s.seeds = 1;
+  const evs = run(s, 1, [{ e: true }]);
+  eq(s.flowers.length, 0, 'no flower planted off-world');
+  ok(evs.some(e2 => e2.t === 'deny'), 'boundary plant denied');
+}
+{ // #3 cannot build on the cat
+  const s = freshDay(52);
+  const p = playerTank2(s);
+  p.x = 11.5; p.z = 15.5; p.dir = 2;
+  s.cat.x = 11.5; s.cat.z = 16.5; s.cat.state = 'follow';
+  run(s, 1, [{ b: true }]);
+  const evs = run(s, 1, [{ f: true }]);
+  eq(s.objects[idx2(11, 16)], O2.NONE, 'no wall on the cat');
+  ok(evs.some(e2 => e2.t === 'deny'), 'build on cat denied');
+}
+{ // #5 hash is sensitive to wall HP chip
+  const s = freshDay(53);
+  const h0 = hashState2(s);
+  s.objHp[idx2(9, 4)]--;   // chip a house wall
+  ok(hashState2(s) !== h0, 'hash senses objHp chip');
+}
+
 // ---- golden replay (regenerate deliberately when behavior legitimately changes) ----
 {
-  const GOLDEN = '337df867';
+  const GOLDEN = 'e8a3da60';
   const s = makeState2({ seed: 42 });
   const script = (f) => [{ start: f === 1 || f === 2, d: f % 5 === 0 ? ((f >> 4) % 4) : -1, f: f % 13 === 0 }];
   for (let f = 1; f <= 8000; f++) step2(s, script(f));

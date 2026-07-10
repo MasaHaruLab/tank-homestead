@@ -186,7 +186,7 @@ function fireTank(s, t, ev) {
   if (t.player < 0 && mine >= 1) return;
   const [dx, dz] = DIRS2[t.dir];
   s.bullets.push({ x: t.x + dx * 0.5, z: t.z + dz * 0.5, dir: t.dir, owner: t, p: t.player >= 0 });
-  t.fireCd = SPEC2.FIRE_CD;
+  t.fireCd = t.player < 0 ? SPEC2.ENEMY_FIRE_CD : SPEC2.FIRE_CD;
   ev.push({ t: 'fire', p: t.player >= 0 });
 }
 
@@ -211,6 +211,8 @@ export function buildLegal2(s, x, z) {
     if (t.respawnT > 0) continue;
     if (Math.abs(t.x - (x + 0.5)) < 0.5 + HALF && Math.abs(t.z - (z + 0.5)) < 0.5 + HALF) return false;
   }
+  if (s.cat && s.cat.state !== 'home' &&
+      Math.abs(s.cat.x - (x + 0.5)) < 0.85 && Math.abs(s.cat.z - (z + 0.5)) < 0.85) return false;
   return true;
 }
 
@@ -240,6 +242,7 @@ function tryInteract(s, ev) { // E: pet the cat if in reach, else plant a flower
   const ft = facingTile2(s);
   if (!ft) return;
   const [x, z] = ft;
+  if (x < 0 || x >= N || z < 0 || z >= N) { ev.push({ t: 'deny' }); return; }
   const i = idx2(x, z);
   if (s.seeds > 0 && s.terrain[i] === T2.GRASS && s.objects[i] === O2.NONE &&
       !s.flowers.some(f => f.x === x && f.z === z)) {
@@ -467,10 +470,12 @@ export function hashState2(s) { // djb2 over the load-bearing fields
   let h = 5381;
   const mix = (n) => { h = ((h * 33) ^ (n | 0)) >>> 0; };
   mix(s.frame); mix(s.rngS); mix(s.wave); mix(s.coreHp); mix(s.scrap); mix(s.seeds);
-  mix(s.phase.length + s.phase.charCodeAt(0) * 7);
-  for (let i = 0; i < s.objects.length; i += 7) mix(s.objects[i]);
-  for (const t of s.tanks) { mix(t.x * 1000); mix(t.z * 1000); mix(t.dir); mix(t.player); }
-  for (const b of s.bullets) { mix(b.x * 1000); mix(b.z * 1000); }
-  for (const f of s.flowers) { mix(f.x); mix(f.z); mix(f.stage); }
+  mix(s.phase.length + s.phase.charCodeAt(0) * 7); mix(s.phaseT);
+  mix(s.buildMode ? 1 : 0); mix(s.buildSel);
+  for (let i = 0; i < s.objects.length; i++) if (s.objects[i]) { mix(i); mix(s.objects[i]); mix(s.objHp[i]); }
+  for (const t of s.tanks) { mix(t.x * 1000); mix(t.z * 1000); mix(t.dir); mix(t.player); mix(t.shieldT); mix(t.respawnT); }
+  for (const b of s.bullets) { mix(b.x * 1000); mix(b.z * 1000); mix(b.dir); }
+  for (const f of s.flowers) { mix(f.x); mix(f.z); mix(f.stage); mix(f.t); }
+  if (s.cat) { mix(s.cat.x * 1000); mix(s.cat.z * 1000); mix(s.cat.petCd); mix(s.cat.state.length); }
   return h.toString(16).padStart(8, '0');
 }
