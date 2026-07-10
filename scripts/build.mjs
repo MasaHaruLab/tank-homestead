@@ -38,6 +38,7 @@ if (iDef === -1 || out.indexOf('<script type="module">') < iDef) throw new Error
 
 const targets = [
   join(root, '..', '成片-交付', '坦克大战家园版.html'),
+  join(root, 'dist', 'tank-homestead.html'), // in-repo copy for the public GitHub release
 ];
 for (const t of targets) { mkdirSync(dirname(t), { recursive: true }); writeFileSync(t, out); }
 console.log(`built ${(out.length / 1024).toFixed(0)}KB ->`, targets.join(', '));
