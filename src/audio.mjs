@@ -1,7 +1,7 @@
 // audio.mjs — Web Audio chiptune synth. No assets. AudioContext starts on first user gesture.
 
 export function makeSfx() {
-  return { ctx: null, master: null, muted: false, engine: null, engineGain: null };
+  return { ctx: null, master: null, muted: false, engine: null, engineGain: null, bgmOn: true, bgm: null };
 }
 
 export function sfxInit(sfx) { // call from a user-gesture handler
@@ -95,4 +95,33 @@ export function sfxEngine(sfx, state) {
   const moving = playing && state.tanks.some(t => t.player >= 0 && t.moving);
   sfx.engineGain.gain.setTargetAtTime(playing ? 0.025 : 0, sfx.ctx.currentTime, 0.05);
   sfx.engine.frequency.setTargetAtTime(moving ? 75 : 52, sfx.ctx.currentTime, 0.05);
+}
+
+// ---- BGM: NES-style driving loop (triangle bass + square lead + noise hats) ----
+// Scheduled ahead of ctx.currentTime from the shell each frame; no assets.
+const BGM_SPB = 60 / 150 / 2;            // 150bpm, 8th notes
+const BGM_BASS = [                        // A-minor march, 4 bars x 8
+  110, 110, 110, 110, 98, 98, 98, 98,
+  87.3, 87.3, 87.3, 87.3, 82.4, 82.4, 82.4, 82.4,
+  110, 110, 110, 110, 98, 98, 98, 98,
+  87.3, 87.3, 82.4, 82.4, 110, 110, 110, 110,
+];
+const BGM_LEAD = [                        // 0 = rest
+  440, 0, 523, 587, 659, 0, 523, 0,
+  440, 0, 523, 0, 494, 0, 440, 0,
+  349, 0, 440, 523, 587, 0, 523, 0,
+  659, 587, 523, 494, 440, 0, 0, 0,
+];
+export function sfxBgm(sfx, state) {
+  if (!sfx.ctx || sfx.muted || !sfx.bgmOn || state.phase !== 'play') { if (sfx.bgm) sfx.bgm.next = 0; return; }
+  if (!sfx.bgm) sfx.bgm = { next: 0, step: 0 };
+  const b = sfx.bgm, now = sfx.ctx.currentTime;
+  if (b.next < now) { b.next = now + 0.05; }
+  while (b.next < now + 0.2) {
+    const i = b.step % BGM_BASS.length;
+    beep(sfx, { type: 'triangle', f0: BGM_BASS[i], t: BGM_SPB * 0.9, vol: 0.16, delay: b.next - now });
+    if (BGM_LEAD[i]) beep(sfx, { f0: BGM_LEAD[i], t: BGM_SPB * 0.7, vol: 0.055, delay: b.next - now });
+    if (i % 2 === 0) noise(sfx, { t: 0.03, f: 6000, vol: 0.03, delay: b.next - now });
+    b.next += BGM_SPB; b.step++;
+  }
 }

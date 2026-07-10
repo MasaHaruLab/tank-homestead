@@ -3,7 +3,7 @@
 import { makeState, step, SPEC } from './core.mjs';
 import { LEVELS } from './levels.mjs';
 import { makeView, render, viewEvents } from './render.mjs';
-import { makeSfx, sfxInit, sfxMute, sfxEvents, sfxEngine } from './audio.mjs';
+import { makeSfx, sfxInit, sfxMute, sfxEvents, sfxEngine, sfxBgm } from './audio.mjs';
 
 const canvas = document.getElementById('game');
 function store(k, v) { // localStorage can throw on some file:// setups
@@ -30,6 +30,7 @@ let autoStart = location.hash.includes('autostart') ? 20 : 0; // headless-QA hoo
 window.addEventListener('keydown', e => {
   if (KEYMAP[e.key]) { e.preventDefault(); keys[e.key] = true; sfxInit(sfx); }
   if (e.key === 'm' || e.key === 'M') sfxMute(sfx, !sfx.muted);
+  if (e.key === 'b' || e.key === 'B') sfx.bgmOn = !sfx.bgmOn;
   if (e.key === 'f' || e.key === 'F') view.showFps = !view.showFps;
 });
 window.addEventListener('keyup', e => { if (KEYMAP[e.key]) { e.preventDefault(); keys[e.key] = false; } });
@@ -124,6 +125,7 @@ function loop(now) {
     }
   }
   sfxEngine(sfx, state);
+  sfxBgm(sfx, state);
   render(state, canvas, view);
 }
 // headless self-verify hook: #ff=N advances the sim N fixed steps synchronously
