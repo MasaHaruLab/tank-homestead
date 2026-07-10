@@ -12,11 +12,13 @@ const view = makeView3(canvas);
 
 // ---- input ----
 const keys = {};
+let paused = false; // shell-only: pausing = not stepping; core stays untouched
 addEventListener('keydown', e => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
   keys[e.key] = true;
   sfxInit2(sfx);
   if (e.key === 'm' || e.key === 'M') sfxMute2(sfx, !sfx.muted);
+  if ((e.key === 'p' || e.key === 'P') && ['day', 'dusk', 'night'].includes(state.phase)) paused = !paused;
 });
 addEventListener('keyup', e => { keys[e.key] = false; });
 
@@ -75,8 +77,9 @@ function drawHud() {
   if (p === 'title') center = `<div class="big">坦克大战 · 家园版</div><div class="sub">白天种花盖房撸猫,夜晚保卫家园<br>Enter 开始 · 拖拽转镜头 · 滚轮缩放</div>`;
   if (p === 'over') center = `<div class="big">家没了…</div>`;
   if (p === 'tally') center = `<div class="big">第 ${state.stats.waves} 夜后陷落</div><div class="sub">开花 ${state.stats.blooms} 朵 · 撸猫 ${state.stats.pets} 次<br>Enter 再来一次</div>`;
+  if (paused) center = `<div class="big">⏸ 已暂停</div><div class="sub">P 继续 · 暂停时也能拖镜头看家园</div>`;
   hud.innerHTML = `<div id="top">${top}</div><div id="center">${center}</div>` +
-    `<div id="hint">${state.buildMode ? '空格 放置 · 1 木 / 2 砖 · B 退出建造' : '方向键 开车 · 空格 开炮 · B 建造 · E 种花/撸猫 · 碾草丛=割草 · Q/R 转镜头 · M 静音 · 拖拽/滚轮 镜头'}</div>`;
+    `<div id="hint">${state.buildMode ? '空格 放置 · 1 木 / 2 砖 · B 退出建造' : '方向键 开车 · 空格 开炮 · B 建造 · E 种花/撸猫 · 碾草丛=割草 · Q/R 转镜头 · P 暂停 · M 静音 · 拖拽/滚轮 镜头'}</div>`;
 }
 
 // ---- resize ----
@@ -86,6 +89,7 @@ addEventListener('resize', fit); fit();
 // ---- headless hooks: #ff=N fixed-step + forced render + READY flag; #autostart ----
 const auto = /autostart/.test(location.hash);
 function autoInput(fr) { return auto && fr === 20 ? [{ start: true }] : [{}]; }
+if (/paused/.test(location.hash)) paused = true; // headless check of the pause overlay
 const ffm = location.hash.match(/ff=(\d+)/);
 if (ffm) {
   const n = Math.min(+ffm[1], 36000);
@@ -101,6 +105,12 @@ window.__READY__ = 1;
 const STEP = 1000 / 60, CATCHUP_CAP = 5;
 let last = performance.now(), acc = 0;
 function loop(now) {
+  if (paused) { // freeze the sim (and BGM scheduling); camera stays live
+    last = now; acc = 0;
+    camNudge(); render3(state, view); drawHud();
+    requestAnimationFrame(loop);
+    return;
+  }
   acc = Math.min(acc + (now - last), STEP * CATCHUP_CAP); last = now;
   while (acc >= STEP) {
     const inputs = auto && state.frame + 1 === 20 ? [{ start: true }] : readInputs();
