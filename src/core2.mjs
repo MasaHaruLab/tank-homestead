@@ -55,6 +55,7 @@ export function makeState2(opts = {}) {
     tanks: [], bullets: [], flowers: [],
     cat: null,
     scrap: 4, seeds: 1,         // small starter kit
+    buildMode: false, buildSel: 1, prevEdge: {},
     spawnQueue: [], spawnT: 0,
     stats: { waves: 0, blooms: 0, pets: 0, kills: 0 },
     prevIn: [{}],
@@ -194,6 +195,95 @@ function respawnPlayer(s, t) {
   t.respawnT = 0; t.shieldT = SPEC2.SHIELD_T;
 }
 
+export function facingTile2(s) { // tile the player is looking at
+  const p = playerTank2(s);
+  if (!p) return null;
+  const [dx, dz] = DIRS2[p.dir];
+  return [Math.floor(p.x + dx), Math.floor(p.z + dz)];
+}
+
+export function buildLegal2(s, x, z) {
+  if (x < 0 || x >= N || z < 0 || z >= N) return false;
+  const i = idx2(x, z);
+  if (s.terrain[i] === T2.WATER || s.objects[i] !== O2.NONE) return false;
+  if (s.flowers.some(f => f.x === x && f.z === z)) return false;
+  for (const t of s.tanks) {
+    if (t.respawnT > 0) continue;
+    if (Math.abs(t.x - (x + 0.5)) < 0.5 + HALF && Math.abs(t.z - (z + 0.5)) < 0.5 + HALF) return false;
+  }
+  return true;
+}
+
+function tryPlace(s, ev) {
+  const ft = facingTile2(s);
+  if (!ft) return;
+  const [x, z] = ft;
+  const type = s.buildSel === 2 ? O2.BRICK : O2.WOOD;
+  const cost = type === O2.BRICK ? SPEC2.COST_BRICK : SPEC2.COST_WOOD;
+  if (s.scrap < cost || !buildLegal2(s, x, z)) { ev.push({ t: 'deny' }); return; }
+  s.scrap -= cost;
+  const i = idx2(x, z);
+  s.objects[i] = type;
+  s.objHp[i] = type === O2.BRICK ? SPEC2.BRICK_HP : SPEC2.WOOD_HP;
+  ev.push({ t: 'place', x, z, type });
+}
+
+function tryInteract(s, ev) { // E: pet the cat if in reach, else plant a flower
+  const p = playerTank2(s);
+  if (s.cat && s.cat.state !== 'home' && s.cat.petCd <= 0 &&
+      Math.abs(s.cat.x - p.x) <= SPEC2.PET_DIST && Math.abs(s.cat.z - p.z) <= SPEC2.PET_DIST) {
+    s.cat.petCd = SPEC2.PET_CD;
+    s.stats.pets++;
+    ev.push({ t: 'pet', x: s.cat.x, z: s.cat.z });
+    return;
+  }
+  const ft = facingTile2(s);
+  if (!ft) return;
+  const [x, z] = ft;
+  const i = idx2(x, z);
+  if (s.seeds > 0 && s.terrain[i] === T2.GRASS && s.objects[i] === O2.NONE &&
+      !s.flowers.some(f => f.x === x && f.z === z)) {
+    s.seeds--;
+    s.flowers.push({ x, z, stage: 0, t: 0 });
+    ev.push({ t: 'plant', x, z });
+  } else ev.push({ t: 'deny' });
+}
+
+function simFlowers(s, ev) {
+  for (const f of s.flowers) {
+    if (f.stage >= 2) continue;
+    if (++f.t >= SPEC2.FLOWER_T) {
+      f.t = 0; f.stage++;
+      if (f.stage === 2) { s.stats.blooms++; ev.push({ t: 'bloom', x: f.x, z: f.z }); }
+      else ev.push({ t: 'grow', x: f.x, z: f.z });
+    }
+  }
+}
+
+function simCat(s, ev) {
+  const c = s.cat;
+  if (!c) return;
+  if (c.petCd > 0) c.petCd--;
+  if (s.phase === 'night') { c.state = 'home'; return; }
+  if (c.state === 'home') { c.state = 'follow'; c.x = 11.5; c.z = 8.2; } // comes out the door at dawn
+  const p = playerTank2(s);
+  if (!p || p.respawnT > 0) return;
+  const dx = p.x - c.x, dz = p.z - c.z;
+  if (Math.abs(dx) + Math.abs(dz) > SPEC2.CAT_FOLLOW) {
+    const stepx = Math.abs(dx) > Math.abs(dz);
+    const d = stepx ? (dx > 0 ? 1 : 3) : (dz > 0 ? 2 : 0);
+    const [mx, mz] = DIRS2[d];
+    const nx = c.x + mx * SPEC2.CAT_SPEED, nz = c.z + mz * SPEC2.CAT_SPEED;
+    if (!solidForTank2(s, Math.floor(nx), Math.floor(nz))) { c.x = nx; c.z = nz; c.dir = d; }
+    else { // slip along the other axis
+      const d2 = stepx ? (dz > 0 ? 2 : 0) : (dx > 0 ? 1 : 3);
+      const [ox, oz] = DIRS2[d2];
+      const qx = c.x + ox * SPEC2.CAT_SPEED, qz = c.z + oz * SPEC2.CAT_SPEED;
+      if (!solidForTank2(s, Math.floor(qx), Math.floor(qz))) { c.x = qx; c.z = qz; c.dir = d2; }
+    }
+  }
+}
+
 function simPlayer(s, inp, ev) {
   const p = playerTank2(s);
   if (!p) return;
@@ -202,7 +292,25 @@ function simPlayer(s, inp, ev) {
   if (p.shieldT > 0) p.shieldT--;
   p.moving = false;
   if (inp.d >= 0) moveTank(s, p, inp.d);
-  if (inp.f) fireTank(s, p, ev);
+  const prev = s.prevEdge || {};
+  const dayish = s.phase !== 'night';
+  if (inp.b && !prev.b && dayish) { s.buildMode = !s.buildMode; ev.push({ t: s.buildMode ? 'buildon' : 'buildoff' }); }
+  if (s.phase === 'night') s.buildMode = false;
+  if (inp.sel) s.buildSel = inp.sel;
+  if (s.buildMode) {
+    if (inp.f && !prev.f) tryPlace(s, ev);
+  } else if (inp.f) fireTank(s, p, ev);
+  if (inp.e && !prev.e && dayish) tryInteract(s, ev);
+  s.prevEdge = { f: !!inp.f, b: !!inp.b, e: !!inp.e };
+  // mowing: driving over a tuft harvests it
+  const ti = idx2(Math.floor(p.x), Math.floor(p.z));
+  if (s.objects[ti] === O2.TUFT) {
+    s.objects[ti] = O2.NONE;
+    s.scrap += SPEC2.SCRAP_TUFT;
+    const seed = rand2(s) < SPEC2.SEED_CHANCE;
+    if (seed) s.seeds++;
+    ev.push({ t: 'mow', seed });
+  }
 }
 
 // enemy decides at tile centers: 70% toward core, 20% toward player, 10% random
@@ -308,6 +416,8 @@ export function step2(s, inputs) {
     simPlayer(s, inp, ev);
     if (s.phase === 'night') simEnemies(s, ev);
     simBullets(s, ev);
+    simFlowers(s, ev);
+    simCat(s, ev);
     if (s.coreHp <= 0 && s.phase !== 'over') { setPhase(s, 'over', ev); ev.push({ t: 'baseDie' }); return ev; }
   }
 

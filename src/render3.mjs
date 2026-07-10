@@ -1,6 +1,6 @@
 // render3.mjs — three.js r128 presentation layer. Reads state, never writes it.
 // THREE is a global (UMD vendored); camera lives in view.cam, mutated only by the shell.
-import { SPEC2, T2, O2, idx2, playerTank2 } from './core2.mjs';
+import { SPEC2, T2, O2, idx2, playerTank2, buildLegal2, facingTile2 } from './core2.mjs';
 
 const C = {
   grassA: 0x7cbd4b, grassB: 0x76b647, dirt: 0x9b7653, water: 0x3f76e4,
@@ -131,6 +131,50 @@ function syncTanks(view, s) {
   for (const [key, m] of view.tankMeshes) if (!seen.has(key)) { view.scene.remove(m); view.tankMeshes.delete(key); }
 }
 
+const FLOWER_COLORS = [0xe5493a, 0xf0c832, 0xef7fb2, 0x9a6ff0]; // deterministic by tile
+function makeFlowerMesh(f) {
+  const g = new THREE.Group();
+  const stem = box(0.08, 0.3, 0.08, 0x3f7a2a, 0, 0.15, 0);
+  g.add(stem);
+  const head = box(0.26, 0.26, 0.26, FLOWER_COLORS[(f.x * 7 + f.z * 13) % FLOWER_COLORS.length], 0, 0.42, 0);
+  g.add(head);
+  g.position.set(f.x + 0.5, 0, f.z + 0.5);
+  return g;
+}
+function syncFlowers(view, s) {
+  const seen = new Set();
+  for (const f of s.flowers) {
+    const key = f.x + '_' + f.z;
+    seen.add(key);
+    let m = view.flowerMeshes.get(key);
+    if (!m) { m = makeFlowerMesh(f); view.scene.add(m); view.flowerMeshes.set(key, m); }
+    const sc = f.stage === 0 ? 0.35 : f.stage === 1 ? 0.7 : 1;
+    m.scale.set(sc, sc, sc);
+    m.children[1].visible = f.stage === 2;               // head only when in bloom
+    if (f.stage === 2) m.rotation.y = Math.sin(s.frame * 0.02 + f.x) * 0.15; // sway
+  }
+  for (const [key, m] of view.flowerMeshes) if (!seen.has(key)) { view.scene.remove(m); view.flowerMeshes.delete(key); }
+}
+
+function syncBuildPreview(view, s, buildLegal2, facingTile2) {
+  if (!view.previewMesh) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.98, 0.98),
+      new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }));
+    view.scene.add(m); view.previewMesh = m;
+  }
+  const m = view.previewMesh;
+  if (!s.buildMode || s.phase === 'night') { m.visible = false; return; }
+  const ft = facingTile2(s);
+  if (!ft) { m.visible = false; return; }
+  const [x, z] = ft;
+  const legal = buildLegal2(s, x, z) &&
+    s.scrap >= (s.buildSel === 2 ? SPEC2.COST_BRICK : SPEC2.COST_WOOD);
+  m.visible = true;
+  m.position.set(x + 0.5, 0.49, z + 0.5);
+  m.material.color.setHex(legal ? (s.buildSel === 2 ? C.brick : C.wood) : 0xd03030);
+  m.material.opacity = 0.35 + 0.15 * Math.sin(s.frame * 0.15);
+}
+
 function syncBullets(view, s) {
   if (!view.bulletPool) { view.bulletPool = []; }
   while (view.bulletPool.length < s.bullets.length) {
@@ -178,6 +222,8 @@ export function render3(state, view) {
   syncObjects(view, state);
   syncTanks(view, state);
   syncBullets(view, state);
+  syncFlowers(view, state);
+  syncBuildPreview(view, state, buildLegal2, facingTile2);
   syncCat(view, state);
   phaseSky(view, state);
   // camera: orbit around a target that eases toward the player

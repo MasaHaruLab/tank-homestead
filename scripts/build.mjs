@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const ORDER = ['core2.mjs', 'render3.mjs', 'shell2.mjs'];
+const ORDER = ['core2.mjs', 'render3.mjs', 'audio2.mjs', 'shell2.mjs'];
 
 let js = '';
 for (const f of ORDER) {

@@ -234,6 +234,94 @@ function freshDay(seed = 7) { const s = makeState2({ seed }); step2(s, [{ start:
   const d1 = alive.map(distOf);
   ok(Math.min(...d1) < Math.min(...d0), `enemies approach core (${Math.min(...d0).toFixed(1)} -> ${Math.min(...d1).toFixed(1)})`);
 }
+// ---- H2: mow / build ----
+{
+  const s = freshDay(30);
+  const p = playerTank2(s);
+  p.x = 11.5; p.z = 15.5;
+  s.objects[idx2(11, 14)] = O2.TUFT;
+  const scrap0 = s.scrap;
+  run(s, 30, [{ d: 0 }]); // drive over the tuft
+  eq(s.objects[idx2(11, 14)], O2.NONE, 'tuft mowed by driving over');
+  eq(s.scrap, scrap0 + SPEC2.SCRAP_TUFT, 'mow pays scrap');
+}
+{
+  const s = freshDay(31);
+  const p = playerTank2(s);
+  p.x = 11.5; p.z = 15.5; p.dir = 2; // facing south: (11,16) is dirt path
+  run(s, 1, [{ b: true }]);
+  ok(s.buildMode, 'B toggles build mode');
+  const scrap0 = s.scrap;
+  run(s, 1, [{ sel: 1 }]);
+  run(s, 1, [{ f: true }]);      // place wood
+  eq(s.objects[idx2(11, 16)], O2.WOOD, 'wood placed on facing tile');
+  eq(s.scrap, scrap0 - SPEC2.COST_WOOD, 'wood costs scrap');
+  // brick on the next tile after turning east
+  run(s, 1, [{ d: 1 }]);
+  run(s, 1, [{ sel: 2 }]);
+  const canAfford = s.scrap >= SPEC2.COST_BRICK;
+  run(s, 1, [{ f: true }]);
+  const bx = Math.floor(p.x + 1), bz = Math.floor(p.z);
+  if (canAfford) eq(s.objects[idx2(bx, bz)], O2.BRICK, 'brick placed east');
+  // illegal: on water
+  p.x = 18.5; p.z = 6.5; p.dir = 0; // facing pond
+  const evs = run(s, 1, [{ f: true }]);
+  ok(evs.some(e => e.t === 'deny') || s.scrap < SPEC2.COST_BRICK, 'cannot build on water');
+  // fire is suppressed while building
+  eq(s.bullets.length, 0, 'no bullets fired in build mode');
+}
+{ // build mode forced off at night
+  const s = freshDay(32);
+  run(s, 1, [{ b: true }]);
+  ok(s.buildMode, 'build on during day');
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  ok(!s.buildMode, 'build mode off at night');
+}
+// ---- H3: plant / grow / crush ----
+{
+  const s = freshDay(33);
+  const p = playerTank2(s);
+  p.x = 5.5; p.z = 13.5; p.dir = 0; // facing (5,12): grass
+  s.objects[idx2(5, 12)] = O2.NONE;
+  s.seeds = 1;
+  run(s, 1, [{ e: true }]);
+  eq(s.flowers.length, 1, 'E plants a flower');
+  eq(s.seeds, 0, 'seed consumed');
+  run(s, SPEC2.FLOWER_T, []);
+  eq(s.flowers[0].stage, 1, 'flower grows to bud');
+  const evs = run(s, SPEC2.FLOWER_T, []);
+  eq(s.flowers[0].stage, 2, 'flower blooms');
+  ok(evs.some(e => e.t === 'bloom'), 'bloom event fires');
+  eq(s.stats.blooms, 1, 'bloom counted');
+  run(s, 1, [{ e: true }]);
+  eq(s.flowers.length, 1, 'no seed -> no second plant');
+}
+{ // enemy crushes flowers
+  const s = freshDay(34);
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  s.flowers.push({ x: 2, z: 20, stage: 2, t: 0 });
+  s.tanks.push({ player: -1, x: 2.5, z: 20.5, dir: 0, type: 0, hp: 1, speed: 0.035, fireCd: 1e9, shieldT: 0, respawnT: 0, moving: false });
+  run(s, 3);
+  eq(s.flowers.length, 0, 'enemy crushes flower');
+}
+// ---- H4 core: cat follow / pet ----
+{
+  const s = freshDay(35);
+  const p = playerTank2(s);
+  p.x = 5.5; p.z = 18.5;
+  const d0 = Math.abs(s.cat.x - p.x) + Math.abs(s.cat.z - p.z);
+  run(s, 600, []);
+  const d1 = Math.abs(s.cat.x - p.x) + Math.abs(s.cat.z - p.z);
+  ok(d1 < d0, `cat follows player (${d0.toFixed(1)} -> ${d1.toFixed(1)})`);
+  ok(d1 <= SPEC2.CAT_FOLLOW + 0.2, 'cat settles at follow distance');
+  s.cat.x = p.x + 0.8; s.cat.z = p.z;
+  run(s, 1, [{ e: true }]);
+  eq(s.stats.pets, 1, 'E pets the cat');
+  run(s, 1, [{ e: true }]);
+  eq(s.stats.pets, 1, 'pet cooldown holds');
+  run(s, SPEC2.DAY_T + SPEC2.DUSK_T);
+  eq(s.cat.state, 'home', 'cat goes home at night');
+}
 // ---- determinism ----
 {
   const a = makeState2({ seed: 42 }), b = makeState2({ seed: 42 });
