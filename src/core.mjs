@@ -120,9 +120,9 @@ function tankBlocked(s, tank, nx, ny) {
   }
   // base
   if (s.baseAlive && rectHit(nx, ny, 16, 16, 96, 192, 16, 16)) return true;
-  // other tanks
+  // other tanks (spawn-flash tanks have no collision body yet)
   for (const o of s.tanks) {
-    if (o.id !== tank.id && rectHit(nx, ny, 16, 16, o.x, o.y, 16, 16)) return true;
+    if (o.id !== tank.id && o.spawnT <= 0 && rectHit(nx, ny, 16, 16, o.x, o.y, 16, 16)) return true;
   }
   return false;
 }
@@ -277,8 +277,8 @@ function dropPowerup(s, ev) {
   // random 8px-aligned spot, keep off the base block
   let x, y, tries = 0;
   do {
-    x = Math.floor(rand(s) * ((SPEC.FIELD - 16) / 8)) * 8;
-    y = Math.floor(rand(s) * ((SPEC.FIELD - 16) / 8)) * 8;
+    x = Math.floor(rand(s) * ((SPEC.FIELD - 16) / 8 + 1)) * 8;
+    y = Math.floor(rand(s) * ((SPEC.FIELD - 16) / 8 + 1)) * 8;
     tries++;
   } while (rectHit(x, y, 16, 16, 88, 184, 32, 32) && tries < 50);
   s.powerup = { kind, x, y };
@@ -420,7 +420,12 @@ function stepPlay(s, ins, ev) {
   for (const tk of s.tanks) {
     if (tk.fireCd > 0) tk.fireCd--;
     if (tk.shieldT > 0) tk.shieldT--;
-    if (tk.spawnT > 0) { tk.spawnT--; continue; }
+    if (tk.spawnT > 0) {
+      tk.spawnT--;
+      // stay in the flash until the landing spot is free (no-overlap invariant)
+      if (tk.spawnT === 0 && s.tanks.some(o => o.id !== tk.id && o.spawnT <= 0 && rectHit(tk.x, tk.y, 16, 16, o.x, o.y, 16, 16))) tk.spawnT = 1;
+      continue;
+    }
     if (tk.player >= 0) {
       const inp = ins[tk.player] || {};
       const dir = inp.u ? 0 : inp.d ? 2 : inp.l ? 3 : inp.r ? 1 : -1;

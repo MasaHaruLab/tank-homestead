@@ -76,11 +76,13 @@ function setupTouch() {
   };
   dpad.addEventListener('touchstart', onPad, { passive: false });
   dpad.addEventListener('touchmove', onPad, { passive: false });
-  dpad.addEventListener('touchend', e => { e.preventDefault(); touch.u = touch.d = touch.l = touch.r = false; }, { passive: false });
+  for (const evName of ['touchend', 'touchcancel'])
+    dpad.addEventListener(evName, e => { e.preventDefault(); touch.u = touch.d = touch.l = touch.r = false; }, { passive: false });
   const bind = (id, key) => {
     const b = document.getElementById(id);
     b.addEventListener('touchstart', e => { e.preventDefault(); sfxInit(sfx); touch[key] = true; }, { passive: false });
-    b.addEventListener('touchend', e => { e.preventDefault(); touch[key] = false; }, { passive: false });
+    for (const evName of ['touchend', 'touchcancel'])
+      b.addEventListener(evName, e => { e.preventDefault(); touch[key] = false; }, { passive: false });
   };
   bind('fire', 'f'); bind('startbtn', 'start');
 }

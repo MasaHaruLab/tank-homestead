@@ -203,6 +203,18 @@ function clearField(s) { // empty arena but keep one never-arriving enemy so the
   run(s, SPEC.SHOVEL_T + 2);
   ok(baseWallCells().every(([gx, gy]) => g(s, gx, gy) === T.BRICK), 'shovel expires back to brick');
 }
+{ // spawn-flash tanks: no collision body + landing overlap guard
+  const s = freshPlay(); clearField(s);
+  const p = playerTank(s, 0); p.spawnT = 0; p.x = 64; p.y = 96; p.dir = 0;
+  s.tanks.push({ id: 900, player: -1, enemy: 0, x: 64, y: 72, dir: 2, speed: 0, shieldT: 0, spawnT: 30, hp: 1, flash: false, fireCd: 9999, moving: false, slide: 0, slideDir: 0 });
+  run(s, 10, [{ u: true }]);
+  ok(p.y < 90, 'spawn-flash tank does not block movement');
+  // park the player ON the spawn spot; the spawn must hold at flash until clear
+  p.x = 64; p.y = 72;
+  run(s, 60);
+  const sp = s.tanks.find(t2 => t2.id === 900);
+  ok(sp.spawnT > 0, 'spawn holds in flash while spot occupied');
+}
 // ---- determinism & golden replay ----
 {
   const script = f => [{ u: f % 120 < 40, r: f % 120 >= 40 && f % 120 < 70, f: f % 13 === 0 }, {}];
@@ -215,7 +227,7 @@ function clearField(s) { // empty arena but keep one never-arriving enemy so the
   const a = runScripted(), b = runScripted();
   eq(hashState(a), hashState(b), 'determinism: same seed+inputs => same hash @1800f');
   console.log('GOLDEN_HASH', hashState(a)); // locked below once recorded
-  const GOLDEN = '7a685de1';
+  const GOLDEN = '3a9f072e';
   if (GOLDEN) eq(hashState(a), GOLDEN, 'golden replay hash matches');
 }
 
