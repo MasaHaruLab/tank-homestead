@@ -3,7 +3,7 @@
 import { SPEC2, T2, O2, idx2, playerTank2, buildLegal2, facingTile2 } from './core2.mjs';
 
 const C = {
-  grassA: 0x7cbd4b, grassB: 0x76b647, dirt: 0x9b7653, water: 0x3f76e4,
+  grassA: 0x6cae45, grassB: 0x65a53f, dirt: 0x9b7653, water: 0x3f76e4,
   wood: 0xb08a55, brick: 0xb5502a, trunk: 0x6b4f30, leaf: 0x4e8f2e,
   house: 0xa37f4e, roof: 0x8e3b3b, core: 0xe5493a, tuft: 0x5f9c38,
   tank: 0x5a7d34, tankDark: 0x3f5c22, enemy: 0x8a8f98, enemyFast: 0xc25c33,
@@ -26,9 +26,9 @@ export function makeView3(canvas) {
   scene.fog = new THREE.Fog(C.sky, 45, 110);
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 300);
 
-  const hemi = new THREE.HemisphereLight(0xbfdcff, 0x557733, 0.95);
+  const hemi = new THREE.HemisphereLight(0xbfdcff, 0x557733, 0.7);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff2d0, 0.95);
+  const sun = new THREE.DirectionalLight(0xffedc8, 0.75);
   sun.position.set(18, 32, 10);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -207,13 +207,70 @@ function syncCat(view, s) {
   m.children[4].rotation.x = Math.sin(s.frame * 0.08) * 0.4; // tail wag
 }
 
+function spawnBurst(view, x, y, z, colors, n, spread, up) {
+  if (!view.particles) view.particles = [];
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14),
+      new THREE.MeshLambertMaterial({ color: colors[i % colors.length] }));
+    m.position.set(x, y, z);
+    view.scene.add(m);
+    view.particles.push({
+      m,
+      vx: (Math.random() - 0.5) * spread, vy: up + Math.random() * up, vz: (Math.random() - 0.5) * spread,
+      g: -0.012, life: 26 + Math.random() * 14,
+    });
+  }
+}
+function spawnFloaters(view, x, z, colors, n) { // hearts / sparkles drifting up
+  if (!view.particles) view.particles = [];
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.1),
+      new THREE.MeshLambertMaterial({ color: colors[i % colors.length] }));
+    m.position.set(x + (Math.random() - 0.5) * 0.6, 0.7 + Math.random() * 0.3, z + (Math.random() - 0.5) * 0.6);
+    view.scene.add(m);
+    view.particles.push({ m, vx: 0, vy: 0.02, vz: 0, g: 0, life: 40 + Math.random() * 15 });
+  }
+}
+export function viewEvents3(view, events) {
+  for (const e of events) {
+    switch (e.t) {
+      case 'boomB': spawnBurst(view, e.x, 0.4, e.z, [0xffa030, 0x707070, 0x3a3a3a], 12, 0.16, 0.07); break;
+      case 'boomS': if (!e.quiet) spawnBurst(view, e.x, 0.4, e.z, [0xffc060, 0x808080], 5, 0.1, 0.04); break;
+      case 'bdestroy': spawnBurst(view, e.x + 0.5, 0.6, e.z + 0.5, [0xb08a55, 0x8a6a3e], 8, 0.12, 0.06); break;
+      case 'chip': spawnBurst(view, e.x + 0.5, 0.7, e.z + 0.5, [0xb5502a], 3, 0.08, 0.05); break;
+      case 'place': spawnBurst(view, e.x + 0.5, 0.2, e.z + 0.5, [0xc0a070], 5, 0.1, 0.05); break;
+      case 'mow': break;
+      case 'pet': spawnFloaters(view, e.x, e.z, [0xff6f9c, 0xff9fc0], 3); break;
+      case 'bloom': spawnFloaters(view, e.x + 0.5, e.z + 0.5, [0xfff080, 0xffd040], 4); break;
+      case 'corehit': spawnBurst(view, 11.5, 0.8, 5.5, [0xe5493a, 0xff8060], 10, 0.14, 0.08); break;
+      case 'crush': spawnBurst(view, e.x + 0.5, 0.3, e.z + 0.5, [0xef7fb2, 0x3f7a2a], 6, 0.1, 0.06); break;
+    }
+  }
+}
+function stepParticles(view) {
+  if (!view.particles) return;
+  for (const p of view.particles) {
+    p.life--;
+    p.vy += p.g;
+    p.m.position.x += p.vx; p.m.position.y = Math.max(0.05, p.m.position.y + p.vy); p.m.position.z += p.vz;
+    p.m.rotation.x += 0.1; p.m.rotation.y += 0.13;
+    const k = Math.min(1, p.life / 12);
+    p.m.scale.set(k, k, k);
+  }
+  view.particles = view.particles.filter(p => {
+    if (p.life > 0) return true;
+    view.scene.remove(p.m);
+    return false;
+  });
+}
+
 function phaseSky(view, s) {
   const sky = s.phase === 'night' ? C.nightSky : s.phase === 'dusk' ? C.duskSky : C.sky;
   view.renderer.setClearColor(sky);
   view.scene.fog.color.setHex(sky);
   const day = s.phase !== 'night';
-  view.hemi.intensity = day ? 0.95 : 0.35;
-  view.sun.intensity = day ? 0.95 : 0.25;
+  view.hemi.intensity = day ? 0.7 : 0.3;
+  view.sun.intensity = day ? 0.75 : 0.25;
   view.sun.color.setHex(s.phase === 'dusk' ? 0xffb066 : day ? 0xfff2d0 : 0x8fa8ff);
 }
 
@@ -225,6 +282,7 @@ export function render3(state, view) {
   syncFlowers(view, state);
   syncBuildPreview(view, state, buildLegal2, facingTile2);
   syncCat(view, state);
+  stepParticles(view);
   phaseSky(view, state);
   // camera: orbit around a target that eases toward the player
   const p = playerTank2(state);

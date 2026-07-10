@@ -1,7 +1,7 @@
 // shell2.mjs — homestead shell: input (camera-relative → world dirs), orbit camera,
 // fixed 60Hz step, DOM HUD, #ff=N headless hook (forces a real render, sets __READY__).
 import { makeState2, step2, SPEC2, playerTank2 } from './core2.mjs';
-import { makeView3, render3, resize3 } from './render3.mjs';
+import { makeView3, render3, resize3, viewEvents3 } from './render3.mjs';
 import { makeSfx2, sfxInit2, sfxMute2, sfxEvents2, sfxBgm2 } from './audio2.mjs';
 
 const canvas = document.getElementById('game');
@@ -89,7 +89,10 @@ function autoInput(fr) { return auto && fr === 20 ? [{ start: true }] : [{}]; }
 const ffm = location.hash.match(/ff=(\d+)/);
 if (ffm) {
   const n = Math.min(+ffm[1], 36000);
-  for (let i = 0; i < n; i++) step2(state, autoInput(state.frame + 1));
+  for (let i = 0; i < n; i++) {
+    const events = step2(state, autoInput(state.frame + 1));
+    if (i > n - 60) viewEvents3(view, events); // last second's FX show in the forced frame
+  }
 }
 render3(state, view); drawHud();
 window.__READY__ = 1;
@@ -103,6 +106,7 @@ function loop(now) {
     const inputs = auto && state.frame + 1 === 20 ? [{ start: true }] : readInputs();
     const events = step2(state, inputs);
     sfxEvents2(sfx, events);
+    viewEvents3(view, events);
     acc -= STEP;
   }
   sfxBgm2(sfx, state);
