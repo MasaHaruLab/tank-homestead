@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<title>坦克大战 · Battle City</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; height: 100%; overflow: hidden;
+    -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  #wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 8px; }
+  #game { image-rendering: pixelated; image-rendering: crisp-edges; background: #000; }
+  #touch { display: none; width: 100%; max-width: 480px; height: 142px; position: relative; }
+  #touch.on { display: block; }
+  #dpad { position: absolute; left: 16px; bottom: 4px; width: 128px; height: 128px; border-radius: 16px;
+    background: radial-gradient(circle, #333 0%, #1a1a1a 70%); border: 2px solid #444; }
+  #dpad::before { content: ''; position: absolute; left: 44px; top: 8px; width: 36px; height: 112px; background: #2a2a2a; border-radius: 8px; }
+  #dpad::after  { content: ''; position: absolute; top: 44px; left: 8px; height: 36px; width: 112px; background: #2a2a2a; border-radius: 8px; }
+  .btn { position: absolute; bottom: 24px; border-radius: 50%; border: 2px solid #633;
+    background: radial-gradient(circle, #a33 0%, #611 80%); color: #eee;
+    font: bold 12px/1 monospace; display: flex; align-items: center; justify-content: center; }
+  #fire { right: 20px; width: 84px; height: 84px; }
+  #startbtn { right: 120px; bottom: 8px; width: 52px; height: 32px; border-radius: 8px; background: #333; border-color: #555; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="256" height="224"></canvas>
+  <div id="touch">
+    <div id="dpad"></div>
+    <div class="btn" id="startbtn">START</div>
+    <div class="btn" id="fire">FIRE</div>
+  </div>
+</div>
+<script type="module" src="src/shell.mjs"></script>
+</body>
+</html>
