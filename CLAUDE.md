@@ -13,3 +13,6 @@
 
 - 2026-07-10 无头截图验时序帧:隐藏标签页 rAF 节流,墙钟推进=假绿。解:#ff=N 同步定步进钩子(headless 验证一律走定步进,不走墙钟)。
 - 2026-07-10 v2 无头验 WebGL:`--disable-gpu` 下 WebGL 上下文创建失败=黑屏;拼接器命名冲突(两文件同名顶层 const)也黑屏。解:headless 截图带 `--use-angle=swiftshader`;#ff 后强制 renderer.render 并设 `window.__READY__=1`;跨文件顶层标识符必须唯一(打包器纪律)。
+
+## 运行规则铁律(CEO 2026-07-20,全项目通用)
+本文件只写「现在该怎么做」。已撤理由、阶段状态、待签换文一律移 `~/.claude/GOVERNANCE-CHANGELOG.md` 或所属 spec 文档,本文完全不提——不提=最清楚。
